@@ -1,5 +1,5 @@
 /* Offline-first service worker */
-const CACHE = "clb7-v2";
+const CACHE = "clb7-v3";
 const ASSETS = [
   "./", "index.html", "css/style.css", "manifest.webmanifest",
   "js/srs.js", "js/app.js",
