@@ -1,10 +1,11 @@
 /* Offline-first service worker */
-const CACHE = "clb7-v1";
+const CACHE = "clb7-v2";
 const ASSETS = [
   "./", "index.html", "css/style.css", "manifest.webmanifest",
   "js/srs.js", "js/app.js",
   "js/data/vocab_a1.js", "js/data/vocab_a2.js", "js/data/vocab_b.js",
-  "js/data/phrases.js", "js/data/verbs.js", "js/data/exam.js",
+  "js/data/vocab_cat.js", "js/data/phrases.js", "js/data/verbs.js",
+  "js/data/lessons.js", "js/data/exam.js",
   "icons/icon-180.png", "icons/icon-512.png"
 ];
 self.addEventListener("install", e => {

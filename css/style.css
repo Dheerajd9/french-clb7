@@ -103,3 +103,17 @@ nav {
 }
 .tab .ico { display: block; font-size: 1.35rem; margin-bottom: 2px; }
 .tab.active { color: var(--text); }
+.tap { cursor: pointer; }
+.pt { margin: 6px 0; line-height: 1.45; font-size: .93rem; }
+.exline { margin: 10px 0; line-height: 1.5; }
+.catword { padding: 10px 14px; margin: 6px 0; }
+.pool { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.wordchip {
+  padding: 10px 14px; font-size: 1rem; font-weight: 600;
+  background: var(--card2); border-radius: 10px;
+}
+input[type=text] {
+  font: inherit; width: 100%; padding: 12px; margin: 8px 0;
+  border-radius: 10px; border: 1px solid var(--card2);
+  background: var(--bg); color: var(--text);
+}

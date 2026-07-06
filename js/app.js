@@ -13,8 +13,14 @@ PHRASES.forEach((p, i) => CARDS.push({
   id: "p" + i, fr: p[0], ipa: "", phon: p[1], en: p[2],
   ex: "", exEn: "", lvl: "phrase", type: p[3]
 }));
+VOCAB_CAT.forEach((v, i) => CARDS.push({
+  id: "c" + i, fr: v[0], ipa: "", phon: v[1], en: v[2],
+  ex: v[3], exEn: v[4], lvl: "thème", type: v[5]
+}));
 const BY_ID = {};
 CARDS.forEach(c => BY_ID[c.id] = c);
+const WORD_CARDS = CARDS.filter(c => c.id[0] !== "p");   // words incl. categorized, no phrases
+const ART_POOL = VOCAB_CAT.filter(v => /^(un|une|le|la) /.test(v[0]));
 
 /* ---------- persistent state ---------- */
 const LS_KEY = "clb7state_v1";
@@ -22,13 +28,18 @@ let S = load();
 function load() {
   try {
     const raw = localStorage.getItem(LS_KEY);
-    if (raw) return JSON.parse(raw);
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (!s.lessons) s.lessons = {};      // migrate pre-curriculum saves
+      return s;
+    }
   } catch (e) {}
   return {
     prog: {},                 // cardId -> FSRS card state
     settings: { newPerDay: 15, rate: 0.9, dir: "fr", autoSpeak: true },
     log: {},                  // yyyy-mm-dd -> {rev: n, new: n}
-    intro: {}                 // yyyy-mm-dd -> count of new cards introduced
+    intro: {},                // yyyy-mm-dd -> count of new cards introduced
+    lessons: {}               // "level-topic" -> true when completed
   };
 }
 function save() { localStorage.setItem(LS_KEY, JSON.stringify(S)); }
@@ -116,7 +127,7 @@ function go(page) {
 tabs.forEach(t => t.addEventListener("click", () => go(t.dataset.page)));
 
 /* ---------- pages ---------- */
-const PAGES = { home, review, practice, exam };
+const PAGES = { home, lessons, review, practice, exam };
 
 function home() {
   const due = dueCards().length;
@@ -276,6 +287,110 @@ function reveal(id, prog, c) {
   });
 }
 
+/* ---------- lessons (grammar curriculum) ---------- */
+function lessons() {
+  app.innerHTML = `<h2>Leçons</h2>
+  <button class="big" id="catBtn">📦 Vocabulaire par thème (${VOCAB_CAT.length} mots)</button>` +
+  LESSONS.map((L, li) => {
+    const done = L.topics.filter((_, ti) => S.lessons[li + "-" + ti]).length;
+    return `<div class="card tap" data-li="${li}">
+      <h3>Niveau ${L.level} — ${esc(L.title)}</h3>
+      <p class="small">${done}/${L.topics.length} sujets terminés ${done === L.topics.length ? "✅" : ""}</p>
+      <div class="bar"><div style="width:${Math.round(100 * done / L.topics.length)}%"></div></div>
+    </div>`;
+  }).join("");
+  $("#catBtn").onclick = () => catBrowser();
+  document.querySelectorAll("[data-li]").forEach(d => d.onclick = () => topicList(+d.dataset.li));
+}
+
+function topicList(li) {
+  const L = LESSONS[li];
+  app.innerHTML = `<h2>Niveau ${L.level} — ${esc(L.title)}</h2>
+  <div class="menu">` +
+  L.topics.map((tp, ti) =>
+    `<button class="big" data-ti="${ti}">${S.lessons[li + "-" + ti] ? "✅" : "▫️"} ${esc(tp.t)}</button>`
+  ).join("") +
+  `</div><button class="big" id="backL">← Niveaux</button>`;
+  document.querySelectorAll("[data-ti]").forEach(b => b.onclick = () => topicView(li, +b.dataset.ti));
+  $("#backL").onclick = lessons;
+}
+
+function topicView(li, ti) {
+  const tp = LESSONS[li].topics[ti];
+  app.innerHTML = `<h2>${esc(tp.t)}</h2>
+  <div class="card">${tp.pts.map(p => `<p class="pt">• ${esc(p)}</p>`).join("")}</div>
+  <div class="card"><h3>Exemples</h3>
+    ${tp.ex.map((e, i) => `<div class="exline">
+      <b>${esc(e[0])}</b> <button class="spk" data-ex="${i}">🔊</button><br>
+      <span class="phon">🗣 ${esc(e[1])}</span> — <span class="small">${esc(e[2])}</span>
+    </div>`).join("")}
+  </div>
+  <button class="big primary" id="quizStart">Mini-quiz (${tp.quiz.length} questions) →</button>
+  <button class="big" id="backT">← Sujets</button>`;
+  document.querySelectorAll("[data-ex]").forEach(b => b.onclick = () => speak(tp.ex[+b.dataset.ex][0]));
+  $("#quizStart").onclick = () => topicQuiz(li, ti, 0, 0);
+  $("#backT").onclick = () => topicList(li);
+}
+
+function topicQuiz(li, ti, qi2, score) {
+  const tp = LESSONS[li].topics[ti];
+  if (qi2 >= tp.quiz.length) {
+    S.lessons[li + "-" + ti] = true;
+    save();
+    app.innerHTML = `<div class="card center"><h3>${score === tp.quiz.length ? "🏆 Parfait !" : "✅ Terminé"}</h3>
+      <p>${score} / ${tp.quiz.length} bonnes réponses</p>
+      <button class="big primary" id="nextT">Sujet suivant →</button>
+      <button class="big" id="backT">← Sujets</button></div>`;
+    $("#nextT").onclick = () => {
+      const nt = ti + 1;
+      if (nt < LESSONS[li].topics.length) topicView(li, nt);
+      else topicList(li);
+    };
+    $("#backT").onclick = () => topicList(li);
+    return;
+  }
+  const q = tp.quiz[qi2];
+  app.innerHTML = `<h2>${esc(tp.t)}</h2>
+  <div class="progress-line">Question ${qi2 + 1} / ${tp.quiz.length}</div>
+  <div class="flash"><div class="front" style="font-size:1.25rem">${esc(q.q)}</div></div>
+  <div class="menu" id="qo">${q.o.map((o, i) => `<button class="big opt" data-i="${i}">${esc(o)}</button>`).join("")}</div>`;
+  document.querySelectorAll(".opt").forEach(b => b.onclick = () => {
+    const ok = +b.dataset.i === q.a;
+    b.classList.add(ok ? "correct" : "wrong");
+    if (!ok) document.querySelector(`.opt[data-i="${q.a}"]`).classList.add("correct");
+    setTimeout(() => topicQuiz(li, ti, qi2 + 1, score + (ok ? 1 : 0)), ok ? 500 : 1500);
+  });
+}
+
+/* — category vocabulary browser — */
+function catBrowser(catKey) {
+  if (!catKey) {
+    const cats = {};
+    VOCAB_CAT.forEach(v => cats[v[5]] = (cats[v[5]] || 0) + 1);
+    app.innerHTML = `<h2>Vocabulaire par thème</h2>
+    <p class="small">Apprenez toujours l'article avec le nom : « une voiture », jamais « voiture ».</p>
+    <div class="grid2">` +
+      Object.keys(cats).map(k =>
+        `<button class="stat tap" data-cat="${k}"><b style="font-size:1rem">${CAT_NAMES[k] || k}</b><span>${cats[k]} mots</span></button>`
+      ).join("") +
+    `</div><button class="big" id="backL">← Leçons</button>`;
+    document.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => catBrowser(b.dataset.cat));
+    $("#backL").onclick = lessons;
+    return;
+  }
+  const items = VOCAB_CAT.filter(v => v[5] === catKey);
+  app.innerHTML = `<h2>${CAT_NAMES[catKey] || catKey}</h2><div class="menu">` +
+    items.map((v, i) => `<div class="card catword">
+      <b>${esc(v[0])}</b> <button class="spk" data-w="${i}">🔊</button>
+      <div class="phon">🗣 ${esc(v[1])}</div>
+      <div class="small">${esc(v[2])}</div>
+      <div class="small"><i>${esc(v[3])}</i></div>
+    </div>`).join("") +
+  `</div><button class="big" id="backC">← Thèmes</button>`;
+  document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => speak(items[+b.dataset.w][0]));
+  $("#backC").onclick = () => catBrowser();
+}
+
 /* ---------- practice hub ---------- */
 function practice() {
   app.innerHTML = `
@@ -284,14 +399,160 @@ function practice() {
     <button class="big" id="mDict">🎧 Dictée (écoute)</button>
     <button class="big" id="mSpeak">🎤 Prononciation (parole)</button>
     <button class="big" id="mQuiz">✅ Quiz (choix multiple)</button>
-    <button class="big" id="mVerb">📖 Conjugaison</button>
+    <button class="big" id="mTrans">🔄 Traduction (anglais → français)</button>
+    <button class="big" id="mArt">⚖️ Articles & genre (un/une, le/la)</button>
+    <button class="big" id="mFill">✏️ Conjugaison à trous</button>
+    <button class="big" id="mBuild">🧩 Construire la phrase</button>
+    <button class="big" id="mVerb">📖 Tableaux de conjugaison</button>
     <button class="big" id="mShadow">🔁 Répétition (shadowing)</button>
   </div>`;
   $("#mDict").onclick = dictation;
   $("#mSpeak").onclick = speaking;
   $("#mQuiz").onclick = quiz;
+  $("#mTrans").onclick = translateDrill;
+  $("#mArt").onclick = articleQuiz;
+  $("#mFill").onclick = fillBlank;
+  $("#mBuild").onclick = sentenceBuilder;
   $("#mVerb").onclick = verbs;
   $("#mShadow").onclick = shadowing;
+}
+
+/* — English → French typed translation — */
+let transScore = { ok: 0, total: 0 };
+function translateDrill() {
+  const c = WORD_CARDS[Math.floor(Math.random() * WORD_CARDS.length)];
+  app.innerHTML = `
+  <h2>🔄 Traduction <span class="small">${transScore.ok}/${transScore.total}</span></h2>
+  <div class="flash"><div class="small center">Écrivez en français :</div>
+    <div class="front" style="font-size:1.4rem">${esc(c.en)}</div>
+    <div id="tHint"></div></div>
+  <input type="text" id="tIn" placeholder="Votre réponse en français…" autocapitalize="off" autocomplete="off">
+  <button class="big primary" id="tCheck">Vérifier</button>
+  <button class="big" id="tHintBtn">💡 Indice</button>
+  <div id="tResult"></div>
+  <button class="big" id="tNext">Mot suivant →</button>
+  <button class="big" id="backP">← Retour</button>`;
+  const stripArt = s => norm(s).replace(/^(un|une|des|le|la|les|l|du|de la|de l) /, "");
+  $("#tHintBtn").onclick = () => {
+    $("#tHint").innerHTML = `<div class="hint">🗣 ${esc(c.phon)} · ${esc(c.fr.slice(0, 2))}…</div>`;
+  };
+  $("#tCheck").onclick = () => {
+    const u = $("#tIn").value;
+    transScore.total++;
+    const ok = norm(u) === norm(c.fr) || stripArt(u) === stripArt(c.fr);
+    if (ok) transScore.ok++;
+    $("#tResult").innerHTML = `<div class="card"><h3>${ok ? "✅ Correct !" : "❌ Pas tout à fait"}</h3>
+      <p><b>${esc(c.fr)}</b> <button class="spk" id="tSpk">🔊</button></p>
+      <p class="phon">🗣 ${esc(c.phon)}</p>
+      ${c.ex ? `<p class="small"><i>${esc(c.ex)}</i></p>` : ""}</div>`;
+    $("#tSpk").onclick = () => speak(c.fr);
+    speak(c.fr);
+  };
+  $("#tIn").addEventListener("keydown", e => { if (e.key === "Enter") $("#tCheck").click(); });
+  $("#tNext").onclick = translateDrill;
+  $("#backP").onclick = practice;
+}
+
+/* — article & gender quiz — */
+let artScore = { ok: 0, total: 0 };
+function articleQuiz() {
+  const v = ART_POOL[Math.floor(Math.random() * ART_POOL.length)];
+  const art = v[0].split(" ")[0];                       // un/une/le/la
+  const noun = v[0].slice(art.length + 1);
+  const pair = (art === "un" || art === "une") ? ["un", "une"] : ["le", "la"];
+  app.innerHTML = `
+  <h2>⚖️ Articles <span class="small">${artScore.ok}/${artScore.total}</span></h2>
+  <div class="flash"><div class="small center">Quel article ?</div>
+    <div class="front">___ ${esc(noun)}</div>
+    <div class="small center">${esc(v[2])}</div></div>
+  <div class="grade-row" style="grid-template-columns:1fr 1fr">
+    ${pair.map(a => `<button class="big opt" data-a="${a}">${a}</button>`).join("")}
+  </div>
+  <div id="aResult"></div>
+  <button class="big" id="backP">← Retour</button>`;
+  document.querySelectorAll(".opt").forEach(b => b.onclick = () => {
+    artScore.total++;
+    const ok = b.dataset.a === art;
+    if (ok) artScore.ok++;
+    b.classList.add(ok ? "correct" : "wrong");
+    $("#aResult").innerHTML = `<div class="card center"><h3>${ok ? "✅" : "❌"} ${esc(v[0])}</h3>
+      <p class="phon">🗣 ${esc(v[1])}</p></div>`;
+    speak(v[0]);
+    setTimeout(articleQuiz, ok ? 900 : 1800);
+  });
+  $("#backP").onclick = practice;
+}
+
+/* — conjugation fill-in-the-blank — */
+function fillBlank() {
+  const v = VERBS[Math.floor(Math.random() * VERBS.length)];
+  const tKeys = Object.keys(TENSES);
+  const tk = tKeys[Math.floor(Math.random() * tKeys.length)];
+  const pi = Math.floor(Math.random() * 6);
+  const answer = v.t[tk][pi];
+  app.innerHTML = `
+  <h2>✏️ Conjugaison à trous</h2>
+  <div class="flash"><div class="small center">${TENSES[tk]}</div>
+    <div class="front" style="font-size:1.4rem">${esc(PRONOUNS[pi])} ______</div>
+    <div class="en">${esc(v.inf)} (${esc(v.en)})</div></div>
+  <input type="text" id="fIn" placeholder="Écrivez la forme conjuguée…" autocapitalize="off" autocomplete="off">
+  <button class="big primary" id="fCheck">Vérifier</button>
+  <div id="fResult"></div>
+  <button class="big" id="fNext">Suivant →</button>
+  <button class="big" id="backP">← Retour</button>`;
+  $("#fCheck").onclick = () => {
+    const ok = norm($("#fIn").value) === norm(answer);
+    $("#fResult").innerHTML = `<div class="card"><h3>${ok ? "✅ Correct !" : "❌"}</h3>
+      <p><b>${esc(PRONOUNS[pi])} ${esc(answer)}</b> <button class="spk" id="fSpk">🔊</button></p>
+      <details><summary class="small">Tableau — ${TENSES[tk]}</summary>
+      <table class="conj">${v.t[tk].map((f, i) => `<tr><td>${PRONOUNS[i]}</td><td><b>${esc(f)}</b></td></tr>`).join("")}</table>
+      </details></div>`;
+    $("#fSpk").onclick = () => speak(PRONOUNS[pi].split("/")[0] + " " + answer);
+    speak(PRONOUNS[pi].split("/")[0] + " " + answer);
+  };
+  $("#fIn").addEventListener("keydown", e => { if (e.key === "Enter") $("#fCheck").click(); });
+  $("#fNext").onclick = fillBlank;
+  $("#backP").onclick = practice;
+}
+
+/* — sentence builder: tap words in order — */
+function sentenceBuilder() {
+  const pool = WORD_CARDS.filter(c => c.ex && c.ex.split(" ").length >= 4 && c.ex.split(" ").length <= 10);
+  const c = pool[Math.floor(Math.random() * pool.length)];
+  const words = c.ex.replace(/\s+/g, " ").split(" ");
+  const shuffled = shuffle(words.map((w, i) => ({ w, i })));
+  let picked = [];
+  app.innerHTML = `
+  <h2>🧩 Construire la phrase</h2>
+  <div class="card"><div class="small">Traduisez : <b>${esc(c.exEn)}</b></div></div>
+  <div class="flash" style="min-height:90px"><div id="built" class="front" style="font-size:1.15rem;color:var(--green)"></div></div>
+  <div id="wordPool" class="pool"></div>
+  <button class="big" id="sbClear">↺ Effacer</button>
+  <button class="big primary" id="sbCheck">Vérifier</button>
+  <div id="sbResult"></div>
+  <button class="big" id="sbNext">Phrase suivante →</button>
+  <button class="big" id="backP">← Retour</button>`;
+  function render() {
+    $("#built").textContent = picked.map(p => p.w).join(" ");
+    $("#wordPool").innerHTML = shuffled.map((o, k) =>
+      picked.includes(o) ? "" : `<button class="wordchip" data-k="${k}">${esc(o.w)}</button>`
+    ).join("");
+    document.querySelectorAll(".wordchip").forEach(b => b.onclick = () => {
+      picked.push(shuffled[+b.dataset.k]);
+      render();
+    });
+  }
+  render();
+  $("#sbClear").onclick = () => { picked = []; render(); };
+  $("#sbCheck").onclick = () => {
+    const ok = picked.map(p => p.w).join(" ") === words.join(" ");
+    $("#sbResult").innerHTML = `<div class="card"><h3>${ok ? "✅ Parfait !" : "❌ Pas encore"}</h3>
+      <p><b>${esc(c.ex)}</b> <button class="spk" id="sbSpk">🔊</button></p></div>`;
+    $("#sbSpk").onclick = () => speak(c.ex);
+    speak(c.ex);
+  };
+  $("#sbNext").onclick = sentenceBuilder;
+  $("#backP").onclick = practice;
 }
 
 /* — dictation: TTS reads, user types — */
@@ -336,7 +597,7 @@ function dictation() {
 /* — speaking: speech recognition compares your pronunciation — */
 function speaking() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const c = CARDS[Math.floor(Math.random() * ALL_VOCAB.length)];
+  const c = WORD_CARDS[Math.floor(Math.random() * WORD_CARDS.length)];
   app.innerHTML = `
   <h2>🎤 Prononciation</h2>
   <div class="flash">
@@ -401,8 +662,8 @@ function shadowing() {
 /* — quiz: multiple choice — */
 let quizScore = { ok: 0, total: 0 };
 function quiz() {
-  const c = CARDS[Math.floor(Math.random() * ALL_VOCAB.length)];
-  const wrong = shuffle(CARDS.filter(x => x.id !== c.id && x.type === "mot").slice(0)).slice(0, 3);
+  const c = WORD_CARDS[Math.floor(Math.random() * WORD_CARDS.length)];
+  const wrong = shuffle(WORD_CARDS.filter(x => x.id !== c.id).slice(0)).slice(0, 3);
   const opts = shuffle([c].concat(wrong));
   const askFr = Math.random() < 0.5;
   app.innerHTML = `
