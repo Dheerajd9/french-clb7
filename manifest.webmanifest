@@ -1,0 +1,14 @@
+{
+  "name": "Français CLB7 — TEF/TCF Canada",
+  "short_name": "Français",
+  "description": "French A1→B2/C1 trainer for TEF/TCF Canada (CLB 7). FSRS spaced repetition, phonetics, dictation, speaking.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f1220",
+  "theme_color": "#0f1220",
+  "icons": [
+    { "src": "icons/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
